@@ -1,5 +1,5 @@
 
-name: Build Tandorost APK
+name: Build Hayat Tayyebeh APK
 
 on:
   workflow_dispatch:
@@ -32,23 +32,78 @@ jobs:
           accept-android-sdk-licenses: true
 
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+        run: |
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Find Android project
+        id: project
+        shell: bash
+        run: |
+          echo "Searching for Gradle project..."
+
+          SETTINGS=$(find . \
+            -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.git/*' \
+            -not -path '*/.gradle/*' \
+            | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: settings.gradle not found"
+            echo "Repository contents:"
+            ls -la
+            find . -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          echo "Project found: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        shell: bash
+        run: |
+          cd "${{ steps.project.outputs.dir }}"
+
+          echo "Building Android application..."
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon :app:assembleDebug
+          else
+            gradle --no-daemon :app:assembleDebug
+          fi
 
       - name: Verify APK
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
+        id: apk
+        shell: bash
+        run: |
+          APK=$(find . -type f \
+            -path '*/app/build/outputs/apk/debug/*.apk' \
+            | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          echo "APK generated: $APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Hayat-Tayyebeh-2.9.0-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Hayat-Tayyebeh-2.9.0-APK
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
+          
